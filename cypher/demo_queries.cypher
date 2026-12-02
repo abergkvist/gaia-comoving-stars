@@ -7,7 +7,7 @@ RETURN s.community AS grupp, count(*) AS stjarnor,
 ORDER BY stjarnor DESC LIMIT 10;
 
 // 2. Närmaste gruppen till solen (minst 10 medlemmar)
-MATCH (s:Star)
+MATCH (s:Star) WHERE s.community IS NOT NULL
 WITH s.community AS grupp, count(*) AS n, avg(s.distance_pc) AS d
 WHERE n >= 10
 RETURN grupp, n, round(d) AS avstand_pc ORDER BY d LIMIT 5;

@@ -17,7 +17,7 @@ Lägg Gaia-uttaget (VOTable, `.vo`/`.vot`) i `data/raw/`.
 ```bash
 python scripts/01_convert.py          # VOTable -> stars.parquet (x,y,z i pc, vx,vy,vz i km/s)
 python scripts/02_build_edges.py      # kNN + hastighetsfilter -> edges.csv (+ components.csv som fallback)
-python scripts/03_load_graph.py --db memgraph   # valfritt: ladda i grafdatabas + community detection
+python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690   # valfritt: ladda i grafdatabas + community detection
 python scripts/04_export_viz.py       # -> viz/data.json
 python -m http.server 8000            # öppna http://localhost:8000/viz/
 ```
@@ -28,14 +28,16 @@ Steg 3 kan hoppas över. Då färgar 3D-vyn efter sammanhängande komponenter i 
 
 Memgraph med MAGE (Louvain):
 ```bash
-docker run -p 7687:7687 -p 3000:3000 memgraph/memgraph-platform
-python scripts/03_load_graph.py --db memgraph
+docker compose up -d --wait memgraph
+python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690
 ```
 
-Neo4j med Graph Data Science (Leiden):
+Neo4j med Graph Data Science (Leiden), via [compose.yaml](compose.yaml):
 ```bash
-python scripts/03_load_graph.py --db neo4j --user neo4j --password <lösen>
+docker compose up -d --wait neo4j
+python scripts/03_load_graph.py --db neo4j --uri bolt://localhost:7689 --user neo4j --password gaia4secret
 ```
+Neo4j Browser: http://localhost:7475. Stoppa med `docker compose down` (data ligger kvar; `down -v` raderar den).
 
 Exempelfrågor finns i `cypher/demo_queries.cypher`.
 

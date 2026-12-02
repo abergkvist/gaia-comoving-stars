@@ -128,6 +128,7 @@ const uniforms = {
   uSize: { value: 1 },
   uScale: { value: innerHeight / 2 },
   uFocus: { value: -1 },         // gruppindex i fokus, -1 = ingen
+  uFocusAmt: { value: 1 },       // hur starkt fokus tonar ner övriga (0..1), för mjuka övergångar
   uSel: { value: -1 },           // vald stjärna
   uVref: { value: new THREE.Vector3() },  // referenshastighet (km/s) som dras av
   uPairs: { value: 0 },
@@ -152,7 +153,7 @@ const starMat = new THREE.ShaderMaterial({
   uniforms,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: commonVert + /* glsl */`
-    uniform float uMode, uFieldDim, uShowField, uSize, uScale, uFocus, uSel;
+    uniform float uMode, uFieldDim, uShowField, uSize, uScale, uFocus, uFocusAmt, uSel;
     attribute vec3 starColor, groupColor;
     attribute float size, field, grp, idx;
     varying vec3 vColor;
@@ -162,7 +163,7 @@ const starMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * mv;
       float bright = 1.0;
       if (field > 0.5) bright = uShowField * uFieldDim;
-      if (uFocus >= 0.0 && abs(grp - uFocus) > 0.5) bright *= 0.12;
+      if (uFocus >= 0.0 && abs(grp - uFocus) > 0.5) bright *= mix(1.0, 0.12, uFocusAmt);
       vec3 c = (uMode < 0.5 && field < 0.5) ? groupColor : starColor;
       float s = size * uSize * (field > 0.5 ? 0.8 : 1.4);
       if (abs(idx - uSel) < 0.5) { s *= 4.0; bright = 1.5; c = vec3(1.0); }
@@ -218,12 +219,12 @@ egeom.setAttribute("grp", new THREE.BufferAttribute(eGrp, 1));
 const lines = new THREE.LineSegments(egeom, new THREE.ShaderMaterial({
   uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: commonVert + /* glsl */`
-    uniform float uFocus, uPairs, uShowField;
+    uniform float uFocus, uFocusAmt, uPairs, uShowField;
     attribute vec3 color;
     attribute float grp;
     varying vec3 vColor;
     void main() {
-      float k = (uFocus >= 0.0 && abs(grp - uFocus) > 0.5) ? 0.05 : 0.45;
+      float k = (uFocus >= 0.0 && abs(grp - uFocus) > 0.5) ? mix(0.45, 0.05, uFocusAmt) : 0.45;
       // Kanter mellan fältstjärnor (par, små grupper) följer både sin egen kryssruta och fältstjärnornas
       if (grp < -0.5) k *= uPairs * uShowField * 0.6;
       vColor = color * k;

@@ -1,9 +1,9 @@
 """
 Steg 3: Ladda stjärnor och kanter i Memgraph eller Neo4j via Bolt och kör community detection.
 
-  python scripts/03_load_graph.py --db memgraph                      # bolt://localhost:7687, ingen auth
-  python scripts/03_load_graph.py --db neo4j --user neo4j --password secret
-  python scripts/03_load_graph.py --db memgraph --skip-load          # kör bara om community detection
+  python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690   # compose.yaml, ingen auth
+  python scripts/03_load_graph.py --db neo4j --uri bolt://localhost:7689 --user neo4j --password gaia4secret  # compose.yaml
+  python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690 --skip-load   # bara community detection
 
 Memgraph: kräver MAGE (t.ex. docker-imagen memgraph/memgraph-mage) -> community_detection.get()  (Louvain)
 Neo4j:    kräver Graph Data Science-pluginet -> gds.leiden.write
@@ -65,7 +65,8 @@ def communities(session, db):
         session.run(
             """CALL community_detection.get()
                YIELD node, community_id
-               SET node.community = community_id"""
+               // -1 = stjärna utan community; null hindrar att de räknas som en jättegrupp
+               SET node.community = CASE WHEN community_id >= 0 THEN community_id END"""
         ).consume()
     else:
         session.run("CALL gds.graph.drop('stars', false) YIELD graphName").consume()
@@ -77,7 +78,7 @@ def communities(session, db):
         session.run("CALL gds.graph.drop('stars')").consume()
 
     res = session.run("MATCH (s:Star) RETURN s.source_id AS source_id, s.community AS community")
-    df = pd.DataFrame(res.data())
+    df = pd.DataFrame(res.data()).astype({"community": "Int64"})
     df.to_csv(PROC / "communities.csv", index=False)
     print("Största communities:", df["community"].value_counts().head(10).tolist())
 

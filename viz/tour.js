@@ -2,6 +2,10 @@
 // Resan: in genom stjärnmolnet till nära ytterkanten -> ut till översikt -> genom solen -> vidare ut
 // till en stjärnhop -> ett varv runt hopen. Klick i vyn, Esc eller knappen avbryter.
 // Välj annan slutgrupp med ?group=N i adressen.
+//
+// Hela resan, inklusive varvet runt hopen, är EN sammanhängande Catmull-Rom-kurva. Kameran styrs
+// efter sträcka längs kurvan med en monoton kubisk fartprofil (Fritsch–Carlson), så farten är
+// kontinuerlig genom hela resan och kameran glider in i banan utan ryck. Fokus tonas in under inflygningen.
 import * as THREE from "three";
 
 const wait = () => new Promise(r => { const t = setInterval(() => window.gaia && (clearInterval(t), r()), 100); });
@@ -21,9 +25,14 @@ function pickGroup() {
   return bestD < 20 ? best : 0;
 }
 
-// Gaia-koordinater (pc) -> scenens koordinater
 const toScene = v => world.localToWorld(v.clone());
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const R = 22;            // banradie runt hopen (pc)
+const H = 6;             // höjd över hopens mitt (pc)
+const ORBIT_DUR = 18;    // sekunder för ett varv
+const ORBIT_PTS = 36;    // punkter på banan i kurvan
+const SLOW_END = [1.3, 1.7, 2.2, 3.0];  // tidsfaktorer för banans sista segment: mjuk inbromsning
 
 function buildPath() {
   world.updateMatrixWorld();
@@ -32,88 +41,129 @@ function buildPath() {
   const u = G.clone().normalize();                                   // riktning sol -> hop
   const up = V(0, 0, 1);                                             // galaktiska nordpolen
   const side = new THREE.Vector3().crossVectors(u, up).normalize();  // vinkelrätt, i galaxplanet
-  const R = 22, H = 6;                                               // banradie och höjd runt hopen
+  const O = V(0, 0, 0);
+
+  // Punkter på banan runt hopen. Start på den sida som vetter mot solen.
+  const a0 = Math.atan2(-u.y, -u.x);
+  const orbit = [];
+  for (let k = 0; k <= ORBIT_PTS; k++) {
+    const th = (k / ORBIT_PTS) * Math.PI * 2;
+    orbit.push(G.clone().add(V(Math.cos(a0 + th) * R, Math.sin(a0 + th) * R, H + Math.sin(th) * 3)));
+  }
 
   const startPos = world.worldToLocal(camera.position.clone());
   const startTgt = world.worldToLocal(controls.target.clone());
-  const O = V(0, 0, 0);
   // [kamerapunkt, blickpunkt, sekunder för att nå hit]
   const keys = [
     [startPos, startTgt, 0],
-    [side.clone().multiplyScalar(300).add(V(0, 0, 60)), O, 4],                   // utanför molnet
+    [side.clone().multiplyScalar(300).add(V(0, 0, 60)), O, 4],                                  // utanför molnet
     [side.clone().multiplyScalar(60).add(V(0, 0, 10)), side.clone().multiplyScalar(-300), 7],   // in bland stjärnorna
     [side.clone().multiplyScalar(-118).add(V(0, 0, 4)), side.clone().multiplyScalar(-400), 7],  // nära ytterkanten
-    [u.clone().multiplyScalar(-260).add(V(0, 0, 150)), O, 6],                    // zooma ut, översikt
-    [u.clone().multiplyScalar(-50).add(V(0, 0, 6)), O, 5],                       // sikta på solen
-    [V(0, 0, 1.5), G, 3],                                                        // genom solen
-    [G.clone().addScaledVector(u, -R).add(V(0, 0, H)), G, 7],                    // fram till hopen
+    [u.clone().multiplyScalar(-260).add(V(0, 0, 150)), O, 6],                                   // zooma ut, översikt
+    [u.clone().multiplyScalar(-50).add(V(0, 0, 6)), O, 5],                                      // sikta på solen
+    [V(0, 0, 1.5), G, 3],                                                                       // genom solen
   ];
-  return { gi, G, u, R, H, keys };
+  // Inflygningen: tid så att medelfarten ligger nära farten i banan (fartprofilen jämnar ut resten)
+  const orbitSpeed = (2 * Math.PI * R) / ORBIT_DUR;
+  const approachLen = keys[keys.length - 1][0].distanceTo(orbit[0]);
+  const approachDur = THREE.MathUtils.clamp(approachLen / (orbitSpeed * 1.6), 6, 12);
+  keys.push([orbit[0], G, approachDur]);
+  const approachIdx = keys.length - 1;           // index för inflygningssegmentets slutpunkt
+  const segDur = ORBIT_DUR / ORBIT_PTS;
+  for (let k = 1; k <= ORBIT_PTS; k++) {
+    const slow = SLOW_END[k - (ORBIT_PTS - SLOW_END.length) - 1] ?? 1;
+    keys.push([orbit[k], G, segDur * slow]);
+  }
+
+  return { gi, G, keys, approachIdx };
 }
 
-const ease = f => 0.5 * f + 0.5 * f * f * (3 - 2 * f);   // halvvägs mellan linjär och smoothstep
 const smooth = f => f * f * (3 - 2 * f);
+
+// Monoton kubisk interpolation (Fritsch–Carlson) av tid -> sträcka. Ger kontinuerlig fart,
+// noll fart i början och slutet, och går aldrig baklänges.
+function monotoneCubic(xs, ys) {
+  const n = xs.length, d = [], m = new Array(n).fill(0);
+  for (let k = 0; k < n - 1; k++) d.push((ys[k + 1] - ys[k]) / (xs[k + 1] - xs[k]));
+  for (let k = 1; k < n - 1; k++) m[k] = d[k - 1] * d[k] <= 0 ? 0 : (d[k - 1] + d[k]) / 2;
+  for (let k = 0; k < n - 1; k++) {
+    if (d[k] === 0) { m[k] = m[k + 1] = 0; continue; }
+    const a = m[k] / d[k], b = m[k + 1] / d[k], h = a * a + b * b;
+    if (h > 9) { const t = 3 / Math.sqrt(h); m[k] = t * a * d[k]; m[k + 1] = t * b * d[k]; }
+  }
+  return x => {
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[n - 1]) return ys[n - 1];
+    let k = 0;
+    while (x > xs[k + 1]) k++;
+    const hk = xs[k + 1] - xs[k], t = (x - xs[k]) / hk, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * ys[k] + (t3 - 2 * t2 + t) * hk * m[k]
+         + (-2 * t3 + 3 * t2) * ys[k + 1] + (t3 - t2) * hk * m[k + 1];
+  };
+}
 
 let tour = null;
 const btn = document.createElement("button");
 btn.textContent = "🚀 Resa";
-btn.title = "Kameraresa genom datan (klick i vyn avbryter)";
+btn.title = "Kameraresa genom datan (klick i vyn eller Esc avbryter)";
 document.querySelector("#play").parentElement.appendChild(btn);
 
 function start() {
   const p = buildPath();
-  const pts = p.keys.map(k => toScene(k[0]));
-  const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
-  const ends = []; let acc = 0;
-  for (const k of p.keys) { acc += k[2]; ends.push(acc); }
-  tour = { ...p, curve, ends, t: 0, orbitDur: 22, prevFocus: uniforms.uFocus.value };
+  const curve = new THREE.CatmullRomCurve3(p.keys.map(k => toScene(k[0])), false, "centripetal");
+  const nSeg = p.keys.length - 1, DIV = 60;
+  curve.arcLengthDivisions = nSeg * DIV;
+  const lengths = curve.getLengths(nSeg * DIV);           // kumulativ sträcka, delas med getPointAt
+  const total = lengths[lengths.length - 1];
+  const ends = [], dist = []; let acc = 0;
+  p.keys.forEach((k, i) => { acc += k[2]; ends.push(acc); dist.push(lengths[i * DIV]); });
+  tour = { ...p, curve, ends, total, sOfT: monotoneCubic(ends, dist), t: 0, prevFocus: uniforms.uFocus.value };
   controls.enabled = false;
   btn.textContent = "⏹ Avbryt resa";
-  // Dölj panelerna under resan, men behåll avbryt-knappen synlig
   for (const id of ["ui", "info", "hint"]) document.getElementById(id).style.visibility = "hidden";
   btn.style.cssText = "visibility:visible;position:fixed;top:12px;left:12px;z-index:10";
 }
 
-function stop() {
+function stop(keepFocus = false) {
   if (!tour) return;
-  uniforms.uFocus.value = tour.prevFocus;
+  if (!keepFocus) uniforms.uFocus.value = tour.prevFocus;
+  uniforms.uFocusAmt.value = 1;
   controls.target.copy(toScene(tour.G));
   controls.enabled = true;
   tour = null;
+  btn.textContent = "🚀 Resa";
   for (const id of ["ui", "info", "hint"]) document.getElementById(id).style.visibility = "";
   btn.style.cssText = "";
-  btn.textContent = "🚀 Resa";
 }
 
 btn.onclick = () => (tour ? stop() : start());
-document.querySelector("canvas").addEventListener("pointerdown", stop);
+document.querySelector("canvas").addEventListener("pointerdown", () => stop());
 addEventListener("keydown", e => e.key === "Escape" && stop());
 
-const tmp = new THREE.Vector3();
+const tgt = new THREE.Vector3();
 window.gaia.onFrame.push(dt => {
   if (!tour) return;
   tour.t += dt;
-  const { keys, ends, curve } = tour;
-  const n = keys.length - 1;
-  const pathEnd = ends[ends.length - 1];
+  const { keys, ends, curve, approachIdx, total } = tour;
+  const tEnd = ends[ends.length - 1];
+  const t = Math.min(tour.t, tEnd);
 
-  if (tour.t < pathEnd) {
-    let i = 1;
-    while (tour.t > ends[i]) i++;
-    const f = (tour.t - ends[i - 1]) / (ends[i] - ends[i - 1]);
-    camera.position.copy(curve.getPoint((i - 1 + ease(f)) / n));
-    tmp.lerpVectors(toScene(keys[i - 1][1]), toScene(keys[i][1]), smooth(f));
-  } else {
-    // Ett varv runt hopen, med gruppen i fokus
+  // Kamerans position: sträcka längs kurvan som funktion av tid
+  camera.position.copy(curve.getPointAt(Math.min(tour.sOfT(t) / total, 1)));
+
+  // Blickpunkt och fokus: per segment
+  let i = 1;
+  while (i < ends.length - 1 && t > ends[i]) i++;
+  const f = THREE.MathUtils.clamp((t - ends[i - 1]) / (ends[i] - ends[i - 1]), 0, 1);
+  tgt.lerpVectors(toScene(keys[i - 1][1]), toScene(keys[i][1]), smooth(f));
+  if (i === approachIdx) {                  // tona in fokus på gruppen under inflygningen
     uniforms.uFocus.value = tour.gi;
-    const f = Math.min((tour.t - pathEnd) / tour.orbitDur, 1);
-    const a0 = Math.atan2(-tour.u.y, -tour.u.x);
-    const a = a0 + smooth(f) * Math.PI * 2;
-    const p = tour.G.clone().add(V(Math.cos(a) * tour.R, Math.sin(a) * tour.R, tour.H + Math.sin(a * 2) * 3));
-    camera.position.copy(toScene(p));
-    tmp.copy(toScene(tour.G));
-    if (f >= 1) { tour.prevFocus = tour.gi; stop(); return; }   // stanna kvar med hopen i fokus
+    uniforms.uFocusAmt.value = smooth(f);
+  } else if (i > approachIdx) {
+    uniforms.uFocus.value = tour.gi;
+    uniforms.uFocusAmt.value = 1;
   }
-  controls.target.copy(tmp);
-  camera.lookAt(tmp);
+  if (tour.t >= tEnd) { controls.target.copy(tgt); camera.lookAt(tgt); stop(true); return; }  // stanna kvar med hopen i fokus
+  controls.target.copy(tgt);
+  camera.lookAt(tgt);
 });

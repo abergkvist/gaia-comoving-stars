@@ -1,0 +1,39 @@
+name: gaia4
+
+services:
+  neo4j:
+    image: neo4j:2026.10.2-community
+    # Egna värdportar (7475/7689) så att andra Neo4j-instanser kan köra på 7474/7687.
+    ports:
+      - "127.0.0.1:7475:7474"
+      - "127.0.0.1:7689:7687"
+    environment:
+      # Endast för lokal utveckling.
+      NEO4J_AUTH: neo4j/gaia4secret
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      # Webbläsaren på 7475 behöver veta vilken Bolt-port den ska ansluta till.
+      NEO4J_server_bolt_advertised__address: localhost:7689
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "gaia4secret", "RETURN gds.version()"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  memgraph:
+    # MAGE-imagen behövs för community_detection.get().
+    image: memgraph/memgraph-mage:3.14.0
+    ports:
+      - "127.0.0.1:7690:7687"
+    volumes:
+      - memgraph-data:/var/lib/memgraph
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'RETURN 1;' | mgconsole"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+volumes:
+  neo4j-data:
+  memgraph-data:
