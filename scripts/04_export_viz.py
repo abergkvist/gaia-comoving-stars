@@ -4,6 +4,9 @@ Steg 4: Exportera data till 3D-vyn (viz/data.json).
   python scripts/04_export_viz.py                 # använder communities.csv om den finns, annars components.csv
   python scripts/04_export_viz.py --min-size 8    # minsta gruppstorlek som får egen färg
 
+Båda grupperingarna (komponenter och, om den finns, community detection) läggs i samma fil,
+så att 3D-vyn kan växla mellan dem. Community detection är förvald när den finns.
+
 Starta vyn:  python -m http.server 8000   och öppna http://localhost:8000/viz/
 
 Stjärnfärg: från yttemperatur (teff) via svartkroppsapproximation. Saknas teff uppskattas den
@@ -61,18 +64,28 @@ def main():
 
     stars = pd.read_parquet(PROC / "stars.parquet")
 
-    if (PROC / "communities.csv").exists():
-        grp = pd.read_csv(PROC / "communities.csv").rename(columns={"community": "group"})
-        source = "community detection i grafdatabasen"
-    else:
-        grp = pd.read_csv(PROC / "components.csv").rename(columns={"component": "group"})
-        source = "sammanhängande komponenter (fallback)"
-    stars = stars.merge(grp, on="source_id", how="left")
+    def grouping(csv, col, label):
+        grp = pd.read_csv(PROC / csv)[["source_id", col]]
+        gcol = stars[["source_id"]].merge(grp, on="source_id", how="left")[col]
+        sizes = gcol.value_counts()
+        big = sizes[sizes >= args.min_size].head(args.max_groups)
+        rank = {g: r for r, g in enumerate(big.index)}
+        g = gcol.map(rank).fillna(-1).astype(int).to_numpy()
+        sub = stars.assign(g=g)
+        mean = sub[sub["g"] >= 0].groupby("g")[["vx", "vy", "vz", "distance_pc", "x", "y", "z"]].mean()
+        groups = [
+            {"size": int(big.iloc[r]),
+             "dist": round(float(mean.loc[r, "distance_pc"]), 1),
+             "center": [round(float(mean.loc[r, c]), 1) for c in ("x", "y", "z")],
+             "vel": [round(float(mean.loc[r, c]), 1) for c in ("vx", "vy", "vz")]}
+            for r in range(len(big))
+        ]
+        return {"source": label, "group": g.tolist(), "groups": groups}
 
-    sizes = stars["group"].value_counts()
-    big = sizes[sizes >= args.min_size].head(args.max_groups)
-    rank = {g: r for r, g in enumerate(big.index)}
-    stars["g"] = stars["group"].map(rank).fillna(-1).astype(int)
+    groupings = {"components": grouping("components.csv", "component", "connected components")}
+    if (PROC / "communities.csv").exists():
+        groupings["communities"] = grouping("communities.csv", "community", "community detection in the graph database")
+    default = "communities" if "communities" in groupings else "components"
 
     idx = {sid: i for i, sid in enumerate(stars["source_id"])}
     edges = pd.read_csv(PROC / "edges.csv")
@@ -90,10 +103,7 @@ def main():
     def flat(cols, nd=1):  # 0,1 pc / 0,1 km/s räcker visuellt och halverar ungefär filstorleken
         return np.round(stars[cols].to_numpy(dtype=float), nd).ravel().tolist()
 
-    gmean = stars[stars["g"] >= 0].groupby("g")[["vx", "vy", "vz", "distance_pc", "x", "y", "z"]].mean()
-
     data = {
-        "source": source,
         "count": int(len(stars)),
         # source_id är 64-bitars heltal -> sträng, annars tappar JavaScript precision
         "ids": stars["source_id"].astype(str).tolist(),
@@ -104,19 +114,18 @@ def main():
         "teff": np.round(teff).astype(int).tolist(),
         "dist": np.round(stars["distance_pc"].to_numpy(float), 1).tolist(),
         "mag": np.round(stars["phot_g_mean_mag"].fillna(99).to_numpy(float), 2).tolist() if "phot_g_mean_mag" in stars else [],
-        "group": stars["g"].tolist(),
-        "groups": [
-            {"size": int(big.iloc[r]),
-             "dist": round(float(gmean.loc[r, "distance_pc"]), 1),
-             "center": [round(float(gmean.loc[r, c]), 1) for c in ("x", "y", "z")],
-             "vel": [round(float(gmean.loc[r, c]), 1) for c in ("vx", "vy", "vz")]}
-            for r in range(len(big))
-        ],
+        # förvald gruppering på toppnivå, alla i "groupings" för växling i vyn
+        "grouping": default,
+        "source": groupings[default]["source"],
+        "group": groupings[default]["group"],
+        "groups": groupings[default]["groups"],
+        "groupings": groupings,
         "edges": np.column_stack([ea, eb]).ravel().astype(int).tolist(),
     }
     OUT.write_text(json.dumps(data, separators=(",", ":")))
-    print(f"Skrev {OUT} ({OUT.stat().st_size/1e6:.1f} MB): {len(stars):,} stjärnor, "
-          f"{len(edges):,} kanter, {len(big)} färgade grupper via {source}")
+    print(f"Skrev {OUT} ({OUT.stat().st_size/1e6:.1f} MB): {len(stars):,} stjärnor, {len(edges):,} kanter")
+    for k, v in groupings.items():
+        print(f"  {k}: {len(v['groups'])} färgade grupper" + ("  (förvald)" if k == default else ""))
 
 
 if __name__ == "__main__":

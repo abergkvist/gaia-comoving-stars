@@ -1,103 +1,105 @@
-# gaia4: Gaia DR4 som graf i 3D
+# gaia4: Gaia DR4 as a 3D graph
 
-Grafdemo på ESA:s Gaia Data Release 4. Stjärnor som ligger nära varandra **och** rör sig likadant
-kopplas ihop med `COMOVES`-kanter. Community detection hittar sedan stjärnhopar och rörelsegrupper,
-som visas i 3D i verkliga rumskoordinater. Tidsreglaget spolar stjärnornas rörelse ±2 miljoner år:
-fältstjärnorna sprids medan grafens grupper håller ihop.
+A graph demo on ESA's Gaia Data Release 4. Stars that are close to each other **and** move alike
+are connected by `COMOVES` edges. Community detection then finds star clusters and moving groups,
+shown in 3D in real spatial coordinates. The time slider plays the stars' motion forward and back
+by millions of years: field stars disperse while the graph's groups stay together.
 
-## Kom igång
+## Getting started
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Lägg Gaia-uttaget (VOTable, `.vo`/`.vot`) i `data/raw/`.
+Put the Gaia extract (VOTable, `.vo`/`.vot`) in `data/raw/`.
 
 ```bash
-python scripts/01_convert.py          # VOTable -> stars.parquet (x,y,z i pc, vx,vy,vz i km/s)
-python scripts/02_build_edges.py      # kNN + hastighetsfilter -> edges.csv (+ components.csv som fallback)
-python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690   # valfritt: ladda i grafdatabas + community detection
+python scripts/01_convert.py          # VOTable -> stars.parquet (x,y,z in pc, vx,vy,vz in km/s)
+python scripts/02_build_edges.py      # kNN + velocity filter -> edges.csv (+ components.csv as fallback)
+python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690   # optional: load into a graph database + community detection
 python scripts/04_export_viz.py       # -> viz/data.json
-python -m http.server 8000            # öppna http://localhost:8000/viz/
+python -m http.server 8000            # open http://localhost:8000/viz/
 ```
 
-Steg 3 kan hoppas över. Då färgar 3D-vyn efter sammanhängande komponenter i stället.
+Step 3 can be skipped. The 3D view then colors by connected components instead.
 
-### Grafdatabas
+### Graph database
 
-Memgraph med MAGE (Louvain):
+Memgraph with MAGE (Louvain):
 ```bash
 docker compose up -d --wait memgraph
 python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690
 ```
 
-Neo4j med Graph Data Science (Leiden), via [compose.yaml](compose.yaml):
+Neo4j with Graph Data Science (Leiden), via [compose.yaml](compose.yaml):
 ```bash
 docker compose up -d --wait neo4j
 python scripts/03_load_graph.py --db neo4j --uri bolt://localhost:7689 --user neo4j --password gaia4secret
 ```
-Neo4j Browser: http://localhost:7475. Stoppa med `docker compose down` (data ligger kvar; `down -v` raderar den).
+Neo4j Browser: http://localhost:7475. Stop with `docker compose down` (data is kept; `down -v` deletes it).
 
-Exempelfrågor finns i `cypher/demo_queries.cypher`.
+Example queries are in `cypher/demo_queries.cypher`.
 
 ## GitHub Pages
 
-`viz/data.json` checkas in, så vyn kan visas direkt från GitHub Pages:
+`viz/data.json` is checked in, so the view can be served directly from GitHub Pages:
 Settings → Pages → Deploy from a branch → `main` / `(root)`.
-Rotens `index.html` vidarebefordrar till `viz/`.
+The root `index.html` redirects to `viz/`.
 
-Varje ny version av `data.json` (cirka 23 MB, cirka 8 MB komprimerat vid överföring) läggs till i git-historiken, så generera om den med eftertanke.
+Every new version of `data.json` (about 23 MB, about 8 MB compressed in transfer) is added to the git history, so regenerate it deliberately.
 
-## Datauttag (ADQL i Gaia-arkivet)
+## Data extract (ADQL in the Gaia Archive)
 
-Kolumner som behövs: `source_id, ra, dec, parallax, parallax_over_error, pmra, pmdec, radial_velocity`.
-Bra att ha: `phot_g_mean_mag, bp_rp`.
+Required columns: `source_id, ra, dec, parallax, parallax_over_error, pmra, pmdec, radial_velocity`.
+Nice to have: `phot_g_mean_mag, bp_rp`.
 
 ```sql
 SELECT source_id, ra, dec, parallax, parallax_over_error, pmra, pmdec,
        radial_velocity, phot_g_mean_mag, bp_rp
-FROM gaiadr4.gaia_source            -- verifiera tabellnamnet i arkivet
-WHERE parallax > 7                  -- inom ~143 pc
+FROM gaiadr4.gaia_source            -- verify the table name in the archive
+WHERE parallax > 7                  -- within ~143 pc
   AND parallax_over_error > 10
   AND radial_velocity IS NOT NULL
 ```
 
-## 3D-vyn
+## The 3D view
 
-- **Stjärnfärg** från yttemperatur (`teff`, svartkroppsfärg). Saknas den uppskattas den från `bp_rp`.
-- **Punktstorlek** från absolut magnitud, alltså verklig ljusstyrka.
-- **Tid** flyttas helt på GPU:n (vertex shader), så animationen kostar inget per stjärna i JavaScript.
-- **Referensram:** "lokalt medel" drar av stjärnornas medianrörelse. Fältet står då still och grupperna glider iväg som sammanhållna moln. "Solen" visar rörelsen relativt oss.
-- **Klicka på en stjärna** för id, avstånd, temperatur och grupp. "Fokusera grupp" tonar ner allt annat.
+- **Star color** from surface temperature (`teff`, blackbody color). If missing, it is estimated from `bp_rp`.
+- **Point size** from absolute magnitude, i.e. true luminosity.
+- **Time** is applied entirely on the GPU (vertex shader), so the animation costs nothing per star in JavaScript.
+- **Reference frame:** "local mean" subtracts the stars' median motion. The field then stands still and the groups drift away as coherent clouds. "Sun" shows the motion relative to us.
+- **Click a star** for its id, distance, temperature and group. "Focus group" dims everything else.
+- **Switch grouping** between "Components" (step 2, no database) and "Community (graph DB)" (step 3, Louvain/Leiden).
+  Both are stored in the same `data.json`. The buttons only appear when step 3 has been run.
 
-## Grafmodell
+## Graph model
 
 ```
 (:Star {source_id, x, y, z, vx, vy, vz, distance_pc, phot_g_mean_mag, bp_rp, community})
 (:Star)-[:COMOVES {dist_pc, dv_kms}]->(:Star)
 ```
 
-## Parametrar att skruva på (`02_build_edges.py`)
+## Parameters to tune (`02_build_edges.py`)
 
-| Flagga | Default | Effekt |
+| Flag | Default | Effect |
 |---|---|---|
-| `--k` | 20 | grannar att pröva per stjärna |
-| `--max-dist` | 15 pc | högre ger större och lösare grupper |
-| `--max-dv` | 2.0 km/s | högre ger fler falska kanter mellan fältstjärnor |
+| `--k` | 20 | neighbors to test per star |
+| `--max-dist` | 15 pc | higher gives larger, looser groups |
+| `--max-dv` | 2.0 km/s | higher gives more false edges between field stars |
 
-## Kända begränsningar
+## Known limitations
 
-- Osäkerhet i parallaxen sträcker ut hopar längs siktlinjen. Höj `--min-poe` i steg 1 om det ser cigarrformat ut.
-- Bara stjärnor med radialhastighet används som standard (`--allow-no-rv` släpper på det, men då blir hastighetsjämförelsen sämre).
-- Hastigheterna är relativa solen, så hela fältet driver i animationen. Det som syns är *gemensam* rörelse.
-- Sanity check: med standardparametrarna dyker Hyaderna (48 pc), Plejaderna (136 pc), Coma Berenices (86 pc),
-  Tucana–Horologium (45 pc) och Scorpius–Centaurus delgrupper (LCC, UCL, Upper Sco, 110–140 pc) upp.
-- Rörelsen är linjär extrapolering. Galaxens gravitation ignoreras, vilket är rimligt över några miljoner år.
+- Parallax uncertainty stretches clusters along the line of sight. Raise `--min-poe` in step 1 if they look cigar-shaped.
+- Only stars with a radial velocity are used by default (`--allow-no-rv` relaxes this, but velocity comparison gets worse).
+- Velocities are relative to the Sun, so in the Sun frame the whole field drifts in the animation. What you are looking for is *common* motion.
+- Sanity check: with the default parameters the Hyades (48 pc), Pleiades (136 pc), Coma Berenices (86 pc),
+  Tucana–Horologium (45 pc) and the Scorpius–Centaurus subgroups (LCC, UCL, Upper Sco, 110–140 pc) show up.
+- Motion is a linear extrapolation. The Galaxy's gravity is ignored, which is reasonable over a few million years.
 
-## Källhänvisning
+## Attribution
 
-Gaia-data är öppen och fri att använda, förutsatt att källan anges som ESA/Gaia/DPAC.
+Gaia data is open and free to use, provided the source is credited as ESA/Gaia/DPAC.
 
 This work has made use of data from the European Space Agency (ESA) mission
 *Gaia* (https://www.cosmos.esa.int/gaia), processed by the *Gaia*

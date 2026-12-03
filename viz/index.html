@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="sv">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Gaia DR4 – stjärnor som rör sig tillsammans</title>
+<title>Gaia DR4 – stars that move together</title>
 <style>
   html, body { margin: 0; height: 100%; background: #02030a; color: #cfd6e6; font: 13px/1.45 system-ui, sans-serif; overflow: hidden; }
   .panel { position: absolute; background: rgba(8,12,22,.85); padding: 12px 14px; border-radius: 8px; border: 1px solid #1c2640; }
@@ -30,31 +30,32 @@
 </script>
 </head>
 <body>
-<div id="loading">Laddar cirka 250 000 stjärnor …</div>
+<div id="loading">Loading about 250,000 stars …</div>
 
 <div id="ui" class="panel">
-  <h1>Gaia DR4 · COMOVES-grafen</h1>
-  <div>Tid: <span id="time">0.00</span> miljoner år</div>
+  <h1>Gaia DR4 · the COMOVES graph</h1>
+  <div>Time: <span id="time">0.00</span> million years</div>
   <input id="t" type="range" min="-3" max="3" step="any" value="0">
-  <label>Hastighet: <span id="speedLbl">0.30</span> milj. år/s
+  <label>Speed: <span id="speedLbl">0.30</span> Myr/s
     <input id="speed" type="range" min="0.05" max="2" step="0.05" value="0.3"></label>
   <div class="row">
-    <button id="play">▶ Spola</button>
-    <button id="reset">Nu</button>
+    <button id="play">▶ Play</button>
+    <button id="reset">Now</button>
   </div>
   <div class="row">
-    <button id="modeGroup" class="on">Gruppfärg</button>
-    <button id="modeStar">Stjärnfärg</button>
+    <button id="modeGroup" class="on">Group color</button>
+    <button id="modeStar">Star color</button>
   </div>
+  <div class="row" id="groupingRow" style="display:none"></div>
   <div class="row">
-    <button id="refLocal" class="on" title="Rörelse relativt stjärnornas medelrörelse">Ram: lokalt medel</button>
-    <button id="refSun" title="Rörelse relativt solen">Ram: solen</button>
+    <button id="refLocal" class="on" title="Motion relative to the stars' mean motion">Frame: local mean</button>
+    <button id="refSun" title="Motion relative to the Sun">Frame: Sun</button>
   </div>
-  <label><input id="showEdges" type="checkbox" checked> Visa kanter</label>
-  <label><input id="showPairs" type="checkbox"> Visa kanter utanför grupper (par m.m.)</label>
-  <label><input id="showField" type="checkbox" checked> Visa fältstjärnor</label>
-  <label>Ljusstyrka fältstjärnor <input id="fieldDim" type="range" min="0" max="1" step="0.01" value="0.35"></label>
-  <label>Punktstorlek <input id="ptSize" type="range" min="0.3" max="3" step="0.05" value="1"></label>
+  <label><input id="showEdges" type="checkbox" checked> Show edges</label>
+  <label><input id="showPairs" type="checkbox"> Show edges outside groups (pairs etc.)</label>
+  <label><input id="showField" type="checkbox" checked> Show field stars</label>
+  <label>Field star brightness <input id="fieldDim" type="range" min="0" max="1" step="0.01" value="0.35"></label>
+  <label>Point size <input id="ptSize" type="range" min="0.3" max="3" step="0.05" value="1"></label>
   <div id="stats" class="muted"></div>
   <div class="muted" style="margin-top:8px;border-top:1px solid #1c2640;padding-top:6px">
     Data: <a href="https://www.cosmos.esa.int/gaia" target="_blank" rel="noopener" style="color:#8ab4ff">ESA/Gaia/DPAC</a>, Gaia DR4
@@ -62,15 +63,15 @@
 </div>
 
 <div id="info" class="panel">
-  <h2 id="infoTitle">Stjärna</h2>
+  <h2 id="infoTitle">Star</h2>
   <div id="infoBody" class="kv"></div>
   <div class="row" style="margin-top:10px">
-    <button id="focus">Fokusera grupp</button>
-    <button id="clearSel">Stäng</button>
+    <button id="focus">Focus group</button>
+    <button id="clearSel">Close</button>
   </div>
 </div>
 
-<div id="hint" class="muted">Dra för att rotera · scrolla för zoom · klicka på en stjärna</div>
+<div id="hint" class="muted">Drag to rotate · scroll to zoom · click a star</div>
 
 <script type="module">
 import * as THREE from "three";
@@ -80,9 +81,10 @@ const KMS_TO_PC_PER_MYR = 1.0227;
 const data = await (await fetch("data.json")).json();
 document.getElementById("loading").remove();
 const N = data.count;
-const NG = data.groups.length;
+// Groupings to switch between (older data.json files have only one)
+const groupings = data.groupings || { [data.grouping || "default"]: { source: data.source, group: data.group, groups: data.groups } };
 
-// ---------- Scen ----------
+// ---------- Scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
@@ -94,14 +96,14 @@ camera.position.set(170, 130, 170);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-// Gaia: z = galaktiska nordpolen. Three.js: y uppåt -> rotera hela världen.
+// Gaia: z = galactic north pole. Three.js: y is up -> rotate the whole world.
 const world = new THREE.Group();
 world.rotation.x = -Math.PI / 2;
 scene.add(world);
 
 const groupColor = g => new THREE.Color().setHSL((g * 0.618034) % 1, 0.85, 0.6);
 
-// ---------- Attribut ----------
+// ---------- Attributes ----------
 const pos0 = new Float32Array(data.pos);
 const vel = new Float32Array(data.vel);
 const starCol = new Float32Array(N * 3);
@@ -112,29 +114,36 @@ for (let i = 0; i < N; i++) {
   starCol[i * 3] = data.rgb[i * 3] / 255;
   starCol[i * 3 + 1] = data.rgb[i * 3 + 1] / 255;
   starCol[i * 3 + 2] = data.rgb[i * 3 + 2] / 255;
-  const g = data.group[i];
-  grpIdx[i] = g;
-  isField[i] = g < 0 ? 1 : 0;
-  const c = g >= 0 ? groupColor(g) : new THREE.Color(0.6, 0.65, 0.75);
-  grpCol.set([c.r, c.g, c.b], i * 3);
 }
+const fieldColor = new THREE.Color(0.6, 0.65, 0.75);
+const palette = [];
+function fillGroupArrays() {
+  for (let i = 0; i < N; i++) {
+    const g = data.group[i];
+    grpIdx[i] = g;
+    isField[i] = g < 0 ? 1 : 0;
+    const c = g >= 0 ? (palette[g] ??= groupColor(g)) : fieldColor;
+    grpCol[i * 3] = c.r; grpCol[i * 3 + 1] = c.g; grpCol[i * 3 + 2] = c.b;
+  }
+}
+fillGroupArrays();
 
-// Gemensamma uniforms: tiden flyttas på GPU:n, så animationen kostar inget per stjärna i JS
+// Shared uniforms: time is applied on the GPU, so the animation costs nothing per star in JS
 const uniforms = {
   uTime: { value: 0 },
-  uMode: { value: 0 },          // 0 = gruppfärg, 1 = stjärnfärg
+  uMode: { value: 0 },          // 0 = group color, 1 = star color
   uFieldDim: { value: 0.35 },
   uShowField: { value: 1 },
   uSize: { value: 1 },
   uScale: { value: innerHeight / 2 },
-  uFocus: { value: -1 },         // gruppindex i fokus, -1 = ingen
-  uFocusAmt: { value: 1 },       // hur starkt fokus tonar ner övriga (0..1), för mjuka övergångar
-  uSel: { value: -1 },           // vald stjärna
-  uVref: { value: new THREE.Vector3() },  // referenshastighet (km/s) som dras av
+  uFocus: { value: -1 },         // index of the focused group, -1 = none
+  uFocusAmt: { value: 1 },       // how strongly focus dims the others (0..1), for smooth transitions
+  uSel: { value: -1 },           // selected star
+  uVref: { value: new THREE.Vector3() },  // reference velocity (km/s) that is subtracted
   uPairs: { value: 0 },
 };
 
-// Lokalt medel = median av alla stjärnors hastighet (ungefär lokala vilostandarden)
+// Local mean = median velocity of all stars (roughly the local standard of rest)
 const median = arr => { const a = Float32Array.from(arr).sort(); return a[a.length >> 1]; };
 const vMed = new THREE.Vector3(
   median(Array.from({ length: N }, (_, i) => vel[i * 3])),
@@ -169,7 +178,7 @@ const starMat = new THREE.ShaderMaterial({
       if (abs(idx - uSel) < 0.5) { s *= 4.0; bright = 1.5; c = vec3(1.0); }
       vColor = c * bright;
       vAlpha = bright;
-      // Gruppstjärnor får en minsta storlek så att varje kantände syns, även ljussvaga röda dvärgar
+      // Group stars get a minimum size so every edge endpoint is visible, even faint red dwarfs
       float minPx = field > 0.5 ? 1.0 : 3.0 * uSize;
       gl_PointSize = clamp(s * uScale / -mv.z, minPx, 40.0);
     }`,
@@ -199,7 +208,7 @@ const points = new THREE.Points(geom, starMat);
 points.frustumCulled = false;
 world.add(points);
 
-// ---------- Kanter (också förflyttade på GPU:n) ----------
+// ---------- Edges (also moved on the GPU) ----------
 const E = data.edges.length / 2;
 const ePos = new Float32Array(E * 6), eVel = new Float32Array(E * 6), eCol = new Float32Array(E * 6), eGrp = new Float32Array(E * 2);
 for (let e = 0; e < E; e++) {
@@ -207,10 +216,18 @@ for (let e = 0; e < E; e++) {
     const i = data.edges[2 * e + k];
     ePos.set(pos0.subarray(i * 3, i * 3 + 3), e * 6 + k * 3);
     eVel.set(vel.subarray(i * 3, i * 3 + 3), e * 6 + k * 3);
-    eCol.set(grpCol.subarray(i * 3, i * 3 + 3), e * 6 + k * 3);
-    eGrp[e * 2 + k] = grpIdx[i];
   }
 }
+function fillEdgeGroups() {
+  for (let e = 0; e < E; e++) {
+    for (let k = 0; k < 2; k++) {
+      const i = data.edges[2 * e + k];
+      eCol.set(grpCol.subarray(i * 3, i * 3 + 3), e * 6 + k * 3);
+      eGrp[e * 2 + k] = grpIdx[i];
+    }
+  }
+}
+fillEdgeGroups();
 const egeom = new THREE.BufferGeometry();
 egeom.setAttribute("position", new THREE.BufferAttribute(ePos, 3));
 egeom.setAttribute("velocity", new THREE.BufferAttribute(eVel, 3));
@@ -225,7 +242,7 @@ const lines = new THREE.LineSegments(egeom, new THREE.ShaderMaterial({
     varying vec3 vColor;
     void main() {
       float k = (uFocus >= 0.0 && abs(grp - uFocus) > 0.5) ? mix(0.45, 0.05, uFocusAmt) : 0.45;
-      // Kanter mellan fältstjärnor (par, små grupper) följer både sin egen kryssruta och fältstjärnornas
+      // Edges between field stars (pairs, small groups) obey both their own checkbox and the field star one
       if (grp < -0.5) k *= uPairs * uShowField * 0.6;
       vColor = color * k;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(moved(), 1.0);
@@ -235,7 +252,7 @@ const lines = new THREE.LineSegments(egeom, new THREE.ShaderMaterial({
 lines.frustumCulled = false;
 world.add(lines);
 
-// ---------- Solen och skalringar ----------
+// ---------- The Sun and scale rings ----------
 const sun = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffd25a }));
 world.add(sun);
 for (const r of [50, 100]) {
@@ -244,23 +261,23 @@ for (const r of [50, 100]) {
   world.add(ring);
 }
 
-// Krokar för tillägg (t.ex. tour.js)
+// Hooks for add-ons (e.g. tour.js)
 window.gaia = { camera, controls, world, data, uniforms, onFrame: [] };
 
-// ---------- Kontroller ----------
+// ---------- Controls ----------
 const $ = id => document.getElementById(id);
 const slider = $("t");
 let playing = false;
-let speed = 0.3;                 // miljoner år per sekund verklig tid
+let speed = 0.3;                 // million years per second of real time
 let lastFrame = performance.now();
 function setTime(t) {
   uniforms.uTime.value = t;
-  sun.position.copy(uniforms.uVref.value).multiplyScalar(-t * KMS_TO_PC_PER_MYR);  // solen har hastighet 0 i solramen
+  sun.position.copy(uniforms.uVref.value).multiplyScalar(-t * KMS_TO_PC_PER_MYR);  // the Sun has zero velocity in the Sun frame
   $("time").textContent = t.toFixed(2);
 }
 slider.oninput = () => setTime(+slider.value);
 $("speed").oninput = e => { speed = +e.target.value; $("speedLbl").textContent = speed.toFixed(2); };
-$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "⏸ Paus" : "▶ Spola"; };
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "⏸ Pause" : "▶ Play"; };
 $("reset").onclick = () => { slider.value = 0; setTime(0); };
 $("modeGroup").onclick = () => { uniforms.uMode.value = 0; $("modeGroup").classList.add("on"); $("modeStar").classList.remove("on"); };
 $("modeStar").onclick = () => { uniforms.uMode.value = 1; $("modeStar").classList.add("on"); $("modeGroup").classList.remove("on"); };
@@ -272,14 +289,42 @@ $("showField").onchange = e => uniforms.uShowField.value = e.target.checked ? 1 
 $("fieldDim").oninput = e => uniforms.uFieldDim.value = +e.target.value;
 $("ptSize").oninput = e => uniforms.uSize.value = +e.target.value;
 
-const grouped = data.group.filter(g => g >= 0).length;
-$("stats").innerHTML =
-  `${N.toLocaleString("sv")} stjärnor · ${E.toLocaleString("sv")} kanter<br>` +
-  `${NG} färgade grupper (${grouped.toLocaleString("sv")} stjärnor)<br>` +
-  `Gruppering: ${data.source}<br>Gul punkt = solen · ringar = 50 och 100 pc<br>` +
-  `Lokalt medel: (${vMed.x.toFixed(1)}, ${vMed.y.toFixed(1)}, ${vMed.z.toFixed(1)}) km/s`;
+function updateStats() {
+  const grouped = data.group.filter(g => g >= 0).length;
+  $("stats").innerHTML =
+    `${N.toLocaleString("en-US")} stars · ${E.toLocaleString("en-US")} edges<br>` +
+    `${data.groups.length} colored groups (${grouped.toLocaleString("en-US")} stars)<br>` +
+    `Grouping: ${data.source}<br>Yellow dot = Sun · rings = 50 and 100 pc<br>` +
+    `Local mean: (${vMed.x.toFixed(1)}, ${vMed.y.toFixed(1)}, ${vMed.z.toFixed(1)}) km/s`;
+}
 
-// ---------- Klicka på stjärna (projektion på CPU, tar hänsyn till aktuell tid) ----------
+// ---------- Switch grouping (components <-> community detection) ----------
+const GROUPING_LABELS = { components: "Components", communities: "Community (graph DB)" };
+function applyGrouping(key) {
+  const gr = groupings[key];
+  data.grouping = key; data.source = gr.source; data.group = gr.group; data.groups = gr.groups;
+  fillGroupArrays();
+  fillEdgeGroups();
+  for (const a of ["groupColor", "field", "grp"]) geom.attributes[a].needsUpdate = true;
+  for (const a of ["color", "grp"]) egeom.attributes[a].needsUpdate = true;
+  uniforms.uFocus.value = -1;
+  showInfo(-1);
+  for (const b of $("groupingRow").children) b.classList.toggle("on", b.dataset.key === key);
+  updateStats();
+}
+const keys = Object.keys(groupings);
+if (keys.length > 1) {
+  for (const key of keys) {
+    const b = document.createElement("button");
+    b.textContent = GROUPING_LABELS[key] || key;
+    b.dataset.key = key;
+    b.onclick = () => applyGrouping(key);
+    $("groupingRow").appendChild(b);
+  }
+  $("groupingRow").style.display = "";
+}
+
+// ---------- Click a star (projected on the CPU, accounts for the current time) ----------
 const v = new THREE.Vector3();
 let selected = -1;
 function pick(clientX, clientY) {
@@ -310,17 +355,17 @@ function showInfo(i) {
   const vx = data.vel[i * 3], vy = data.vel[i * 3 + 1], vz = data.vel[i * 3 + 2];
   const rows = [
     ["Gaia DR4 id", data.ids[i]],
-    ["Avstånd", `${data.dist[i]} pc (${(data.dist[i] * 3.26156).toFixed(0)} ljusår)`],
-    ["Temperatur", `${data.teff[i].toLocaleString("sv")} K`],
-    ["Skenbar magnitud", data.mag.length ? data.mag[i] : "–"],
-    ["Hastighet", `${Math.hypot(vx, vy, vz).toFixed(1)} km/s`],
-    ["Grupp", g >= 0 ? `#${g} · ${data.groups[g].size} stjärnor` : "ingen (fältstjärna)"],
+    ["Distance", `${data.dist[i]} pc (${(data.dist[i] * 3.26156).toFixed(0)} light years)`],
+    ["Temperature", `${data.teff[i].toLocaleString("en-US")} K`],
+    ["Apparent magnitude", data.mag.length ? data.mag[i] : "–"],
+    ["Velocity", `${Math.hypot(vx, vy, vz).toFixed(1)} km/s`],
+    ["Group", g >= 0 ? `#${g} · ${data.groups[g].size} stars` : "none (field star)"],
   ];
-  if (g >= 0) rows.push(["Gruppens avstånd", `${data.groups[g].dist} pc`]);
-  $("infoTitle").textContent = g >= 0 ? `Stjärna i grupp #${g}` : "Fältstjärna";
+  if (g >= 0) rows.push(["Group distance", `${data.groups[g].dist} pc`]);
+  $("infoTitle").textContent = g >= 0 ? `Star in group #${g}` : "Field star";
   $("infoBody").innerHTML = rows.map(([k, val]) => `<span>${k}</span><span>${val}</span>`).join("");
   $("focus").style.display = g >= 0 ? "" : "none";
-  $("focus").textContent = uniforms.uFocus.value === g ? "Visa alla" : "Fokusera grupp";
+  $("focus").textContent = uniforms.uFocus.value === g ? "Show all" : "Focus group";
   $("info").style.display = "block";
 }
 
@@ -337,17 +382,20 @@ $("clearSel").onclick = () => { uniforms.uFocus.value = -1; showInfo(-1); };
 let down = null;
 renderer.domElement.addEventListener("pointerdown", e => down = [e.clientX, e.clientY]);
 renderer.domElement.addEventListener("pointerup", e => {
-  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;  // det var en dragning
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;  // it was a drag
   showInfo(pick(e.clientX, e.clientY));
 });
+
+// Start with the default grouping (after the info panel etc. have been defined)
+applyGrouping(data.grouping && groupings[data.grouping] ? data.grouping : keys[0]);
 
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); uniforms.uScale.value = innerHeight / 2;
 });
 renderer.setAnimationLoop(() => {
-  // Tiden hålls i uniformen (inte i reglaget, som avrundar) och stegas med verklig tid,
-  // så hastigheten blir densamma oavsett skärmens bildfrekvens.
+  // Time is kept in the uniform (not in the slider, which rounds) and stepped by real time,
+  // so the speed is the same regardless of the screen's frame rate.
   const now = performance.now();
   const dt = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
@@ -362,6 +410,6 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 </script>
-<script type="module" src="tour.js"></script>  <!-- kameraresa, valfri -->
+<script type="module" src="tour.js"></script>  <!-- camera tour, optional -->
 </body>
 </html>
