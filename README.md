@@ -70,6 +70,13 @@ grouping) plus a random sample of 200,000 others (`04_export_viz.py --field-samp
 The field therefore looks sparser relative to the groups than it really is. Colored groups are those with
 at least `--min-size` (8) members, at most `--max-groups` (200).
 
+## Group names
+
+Gaia has no cluster names. `04_export_viz.py` takes them from an extract of the Hunt & Reffert (2023) cluster
+catalogue, checked in as `data/catalog/hunt_reffert_2023.csv`. A group gets a name when a catalogued cluster
+lies within 10 pc and moves within 3 km/s of it across the line of sight. Each cluster names at most one group.
+Many entries only have a designation (such as `HSC 2636`), and loose associations may stay unnamed.
+
 ## Tests
 
 ```bash
@@ -120,5 +127,8 @@ Data Processing and Analysis Consortium (DPAC,
 https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding for the DPAC
 has been provided by national institutions, in particular the institutions
 participating in the *Gaia* Multilateral Agreement.
+
+Group names come from Hunt, E. L. & Reffert, S. 2023, *Improving the open cluster census. II.*, A&A 673, A114,
+retrieved from the VizieR catalogue access tool, CDS, Strasbourg (`J/A+A/673/A114`).
 
 The app icon is based on [Twemoji 1f31f](https://github.com/twitter/twemoji/blob/v14.0.2/assets/svg/1f31f.svg), copyright 2020 Twitter, Inc and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).

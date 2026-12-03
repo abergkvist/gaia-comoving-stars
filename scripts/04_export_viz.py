@@ -12,6 +12,8 @@ Starta vyn:  python -m http.server 8000   och öppna http://localhost:8000/viz/
 Urval: alla stjärnor med färgad grupp i någon gruppering, plus --field-sample slumpvalda övriga
 (fast slumpfrö). Grupperna beräknas på alla stjärnor, urvalet görs efteråt.
 
+Namn: grupper som sammanfaller med en hop i katalogen får fältet "name" (se name_groups).
+
 Teff: saknas den uppskattas den från färgindex bp_rp med en kurva anpassad på stjärnorna som har båda.
 Stjärnfärg och avstånd räknas ut i vyn (från teff och position).
 Punktstorlek: från absolut magnitud (verklig ljusstyrka), inte skenbar.
@@ -27,6 +29,61 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 PROC = ROOT / "data" / "processed"
 OUT = ROOT / "viz" / "data.json"
+# Utdrag ur Hunt & Reffert 2023 (VizieR J/A+A/673/A114, tabell clusters), dist50 < 330 pc
+CATALOG = ROOT / "data" / "catalog" / "hunt_reffert_2023.csv"
+
+COMMON_NAMES = {
+    "IC_2391": "Omicron Velorum cluster",
+    "IC_2602": "Southern Pleiades",
+    "Melotte_20": "Alpha Persei",
+    "Melotte_22": "Pleiades",
+    "Melotte_25": "Hyades",
+    "Melotte_111": "Coma Berenices",
+    "NGC_2632": "Praesepe",
+    "NGC_6475": "Ptolemy's cluster (M7)",
+}
+
+# ICRS -> galaktiska koordinater (samma system som pos och vel)
+ICRS_TO_GAL = np.array([[-0.0548755604, -0.8734370902, -0.4838350155],
+                        [0.4941094279, -0.4448296300, 0.7469822445],
+                        [-0.8676661490, -0.1980763734, 0.4559837762]])
+
+
+def load_catalog():
+    return pd.read_csv(CATALOG)
+
+
+def name_groups(groups, catalog, max_dist=10.0, max_dv=3.0):
+    """Sätter "name" på grupper som ligger vid en katalogiserad hop och rör sig som den.
+
+    Hastigheten jämförs bara tvärs siktlinjen (egenrörelsen). Varje hop namnger högst en grupp.
+    """
+    ra, dec = np.radians(catalog["ra"].to_numpy(float)), np.radians(catalog["dec"].to_numpy(float))
+    dist = catalog["dist_pc"].to_numpy(float)[:, None]
+    zero = np.zeros_like(ra)
+    unit = np.column_stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
+    east = np.column_stack([-np.sin(ra), np.cos(ra), zero])
+    north = np.column_stack([-np.sin(dec) * np.cos(ra), -np.sin(dec) * np.sin(ra), np.cos(dec)])
+    pos = (unit * dist) @ ICRS_TO_GAL.T
+    pm = catalog["pmra"].to_numpy(float)[:, None] * east + catalog["pmdec"].to_numpy(float)[:, None] * north
+    vtan = (4.74047e-3 * dist * pm) @ ICRS_TO_GAL.T  # mas/år * pc -> km/s
+
+    matches = []
+    for i, group in enumerate(groups):
+        center, vel = np.array(group["center"]), np.array(group["vel"])
+        los = center / np.linalg.norm(center)
+        dp = np.linalg.norm(pos - center, axis=1)
+        dv = np.linalg.norm(vtan - (vel - (vel @ los) * los), axis=1)
+        for j in np.flatnonzero((dp <= max_dist) & (dv <= max_dv)):
+            matches.append((dp[j] / max_dist + dv[j] / max_dv, i, j))
+
+    named, used = set(), set()
+    for _, i, j in sorted(matches):  # bästa träffen först
+        if i not in named and j not in used:
+            raw = catalog["name"].iloc[j]
+            groups[i]["name"] = COMMON_NAMES.get(raw, raw.replace("_", " "))
+            named.add(i)
+            used.add(j)
 
 
 def estimate_teff(df):
@@ -67,6 +124,8 @@ def remap_edges(ea, eb, keep, n):
 
 
 def build_data(stars, edges, tables, min_size, max_groups, field_sample):
+    catalog = load_catalog()
+
     def grouping(name, col, label):
         gcol = stars[["source_id"]].merge(tables[name][["source_id", col]], on="source_id", how="left")[col]
         if gcol.isna().any():
@@ -86,6 +145,7 @@ def build_data(stars, edges, tables, min_size, max_groups, field_sample):
              "vel": [round(float(mean.loc[r, c]), 1) for c in ("vx", "vy", "vz")]}
             for r in range(len(big))
         ]
+        name_groups(groups, catalog)
         return {"source": label, "group": g, "groups": groups}
 
     groupings = {"components": grouping("components", "component", "connected components")}
@@ -152,7 +212,8 @@ def main():
     print(f"Skrev {OUT} ({OUT.stat().st_size/1e6:.1f} MB): {data['count']:,} av {data['total']:,} stjärnor, "
           f"{len(data['edges'])//2:,} kanter")
     for k, v in data["groupings"].items():
-        print(f"  {k}: {len(v['groups'])} färgade grupper" + ("  (förvald)" if k == data["grouping"] else ""))
+        print(f"  {k}: {len(v['groups'])} färgade grupper" + ("  (förvald)" if k == data["grouping"] else "")
+              + f", {sum('name' in g for g in v['groups'])} namngivna")
         if len(v["groups"]) == args.max_groups:
             print(f"  Varning: {k} slog i taket --max-groups {args.max_groups}")
 
