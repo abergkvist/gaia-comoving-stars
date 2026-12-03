@@ -102,3 +102,5 @@ Data Processing and Analysis Consortium (DPAC,
 https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding for the DPAC
 has been provided by national institutions, in particular the institutions
 participating in the *Gaia* Multilateral Agreement.
+
+The app icon is based on [Twemoji 1f31f](https://github.com/twitter/twemoji/blob/v14.0.2/assets/svg/1f31f.svg), copyright 2020 Twitter, Inc and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).
