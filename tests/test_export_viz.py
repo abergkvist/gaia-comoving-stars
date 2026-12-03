@@ -47,6 +47,52 @@ class SelectTest(unittest.TestCase):
         self.assertEqual(out.tolist(), [0, 1, 1, 2])
 
 
+def make_catalog(*rows):
+    return pd.DataFrame(rows, columns=["name", "ra", "dec", "dist_pc", "pmra", "pmdec"])
+
+
+# ICRS-riktning mot galaktiska centrum, dvs. galaktisk +x
+GC = (266.40499, -28.93617)
+
+
+def group_at(x, size=10, vel=(0.0, 0.0, 0.0)):
+    return {"size": size, "center": [x, 0.0, 0.0], "vel": list(vel)}
+
+
+class NameTest(unittest.TestCase):
+    def test_names_group_at_same_position_and_motion(self):
+        groups = [group_at(100.0)]
+        ev.name_groups(groups, make_catalog(("Blanco_1", *GC, 102.0, 0.0, 0.0)))
+        self.assertEqual(groups[0]["name"], "Blanco 1")
+
+    def test_common_name_replaces_designation(self):
+        groups = [group_at(136.0)]
+        ev.name_groups(groups, make_catalog(("Melotte_22", *GC, 136.0, 0.0, 0.0)))
+        self.assertEqual(groups[0]["name"], "Pleiades")
+
+    def test_too_far_or_different_motion_gives_no_name(self):
+        groups = [group_at(100.0)]
+        # 12 pc bort respektive ca 4,7 km/s skillnad tvärs siktlinjen
+        ev.name_groups(groups, make_catalog(("Far", *GC, 112.0, 0.0, 0.0), ("Fast", *GC, 100.0, 10.0, 0.0)))
+        self.assertNotIn("name", groups[0])
+
+    def test_radial_velocity_is_ignored(self):
+        groups = [group_at(100.0, vel=(30.0, 0.0, 0.0))]
+        ev.name_groups(groups, make_catalog(("Blanco_1", *GC, 100.0, 0.0, 0.0)))
+        self.assertEqual(groups[0]["name"], "Blanco 1")
+
+    def test_each_cluster_names_only_its_best_group(self):
+        groups = [group_at(106.0), group_at(101.0)]
+        ev.name_groups(groups, make_catalog(("Blanco_1", *GC, 100.0, 0.0, 0.0)))
+        self.assertNotIn("name", groups[0])
+        self.assertEqual(groups[1]["name"], "Blanco 1")
+
+    def test_checked_in_catalog_loads(self):
+        cat = ev.load_catalog()
+        self.assertTrue({"Melotte_22", "Melotte_25"} <= set(cat["name"]))
+        self.assertTrue(np.isfinite(cat[["ra", "dec", "dist_pc", "pmra", "pmdec"]].to_numpy(float)).all())
+
+
 class BuildTest(unittest.TestCase):
     def test_fields_and_counts(self):
         s = make_stars()

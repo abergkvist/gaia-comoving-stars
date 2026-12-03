@@ -18,6 +18,12 @@ class ViewerTest(unittest.TestCase):
             for g, w in zip(got, want):
                 self.assertAlmostEqual(g, w, delta=1)
 
+    def test_group_label_prefers_name(self):
+        fn = re.search(r"// groupLabel:start(.*?)// groupLabel:end", HTML, re.S).group(1)
+        js = fn + 'console.log(JSON.stringify([groupLabel({name:"Pleiades"},3), groupLabel({},7)]))'
+        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), ["Pleiades", "group #7"])
+
     def test_no_use_of_removed_fields(self):
         self.assertNotRegex(HTML, r"data\.rgb|data\.dist\[")
         # grupparrayerna får bara fyllas från applyGrouping, efter att data.group satts

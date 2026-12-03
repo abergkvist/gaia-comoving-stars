@@ -392,6 +392,11 @@ function pick(clientX, clientY) {
   return best;
 }
 
+// groupLabel:start
+// Catalogue name if the group has one, otherwise its number
+function groupLabel(group, g) { return group.name || `group #${g}`; }
+// groupLabel:end
+
 function showInfo(i) {
   selected = i;
   uniforms.uSel.value = i;
@@ -406,10 +411,10 @@ function showInfo(i) {
     ["Temperature", `${data.teff[i].toLocaleString("en-US")} K`],
     ["Apparent magnitude", data.mag.length ? data.mag[i] : "–"],
     ["Velocity", `${Math.hypot(vx, vy, vz).toFixed(1)} km/s`],
-    ["Group", g >= 0 ? `#${g} · ${data.groups[g].size} stars` : "none (field star)"],
+    ["Group", g >= 0 ? `${data.groups[g].name ? `${data.groups[g].name} · ` : ""}#${g} · ${data.groups[g].size} stars` : "none (field star)"],
   ];
   if (g >= 0) rows.push(["Group distance", `${data.groups[g].dist} pc`]);
-  $("infoTitle").textContent = g >= 0 ? `Star in group #${g}` : "Field star";
+  $("infoTitle").textContent = g >= 0 ? `Star in ${groupLabel(data.groups[g], g)}` : "Field star";
   $("infoBody").innerHTML = rows.map(([k, val]) => `<span>${k}</span><span>${val}</span>`).join("");
   $("focus").style.display = g >= 0 ? "" : "none";
   $("focus").textContent = uniforms.uFocus.value === g ? "Show all" : "Focus group";
