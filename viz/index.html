@@ -53,7 +53,7 @@
 </script>
 </head>
 <body>
-<div id="loading">Loading about 250,000 stars …</div>
+<div id="loading">Loading stars …</div>
 
 <button id="menuBtn" aria-label="Menu" aria-controls="ui" aria-expanded="false">☰</button>
 
@@ -135,10 +135,22 @@ const starCol = new Float32Array(N * 3);
 const grpCol = new Float32Array(N * 3);
 const isField = new Float32Array(N);
 const grpIdx = new Float32Array(N);
+// teffToRgb:start
+// Blackbody colour from surface temperature in kelvin (Tanner Helland's approximation), RGB 0..255
+function teffToRgb(teff) {
+  const t = Math.min(Math.max(teff, 1000), 40000) / 100;
+  const clip = v => Math.min(Math.max(v, 0), 255);
+  const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
+  const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  return [clip(r), clip(g), clip(b)];
+}
+// teffToRgb:end
 for (let i = 0; i < N; i++) {
-  starCol[i * 3] = data.rgb[i * 3] / 255;
-  starCol[i * 3 + 1] = data.rgb[i * 3 + 1] / 255;
-  starCol[i * 3 + 2] = data.rgb[i * 3 + 2] / 255;
+  const [r, g, b] = teffToRgb(data.teff[i]);
+  starCol[i * 3] = r / 255;
+  starCol[i * 3 + 1] = g / 255;
+  starCol[i * 3 + 2] = b / 255;
 }
 const fieldColor = new THREE.Color(0.6, 0.65, 0.75);
 const palette = [];
@@ -151,7 +163,6 @@ function fillGroupArrays() {
     grpCol[i * 3] = c.r; grpCol[i * 3 + 1] = c.g; grpCol[i * 3 + 2] = c.b;
   }
 }
-fillGroupArrays();
 
 // Shared uniforms: time is applied on the GPU, so the animation costs nothing per star in JS
 const uniforms = {
@@ -252,7 +263,6 @@ function fillEdgeGroups() {
     }
   }
 }
-fillEdgeGroups();
 const egeom = new THREE.BufferGeometry();
 egeom.setAttribute("position", new THREE.BufferAttribute(ePos, 3));
 egeom.setAttribute("velocity", new THREE.BufferAttribute(eVel, 3));
@@ -326,7 +336,8 @@ $("ptSize").oninput = e => uniforms.uSize.value = +e.target.value;
 function updateStats() {
   const grouped = data.group.filter(g => g >= 0).length;
   $("stats").innerHTML =
-    `${N.toLocaleString("en-US")} stars · ${E.toLocaleString("en-US")} edges<br>` +
+    `${N.toLocaleString("en-US")}${data.total > N ? ` of ${data.total.toLocaleString("en-US")}` : ""} stars · ${E.toLocaleString("en-US")} edges<br>` +
+    (data.total > N ? "Field stars are a random sample<br>" : "") +
     `${data.groups.length} colored groups (${grouped.toLocaleString("en-US")} stars)<br>` +
     `Grouping: ${data.source}<br>Yellow dot = Sun · rings = 50 and 100 pc<br>` +
     `Local mean: (${vMed.x.toFixed(1)}, ${vMed.y.toFixed(1)}, ${vMed.z.toFixed(1)}) km/s`;
@@ -388,9 +399,10 @@ function showInfo(i) {
   if (i < 0) { $("info").style.display = "none"; return; }
   const g = data.group[i];
   const vx = data.vel[i * 3], vy = data.vel[i * 3 + 1], vz = data.vel[i * 3 + 2];
+  const dist = Math.hypot(data.pos[i * 3], data.pos[i * 3 + 1], data.pos[i * 3 + 2]);
   const rows = [
     ["Gaia DR4 id", data.ids[i]],
-    ["Distance", `${data.dist[i]} pc (${(data.dist[i] * 3.26156).toFixed(0)} light years)`],
+    ["Distance", `${dist.toFixed(1)} pc (${(dist * 3.26156).toFixed(0)} light years)`],
     ["Temperature", `${data.teff[i].toLocaleString("en-US")} K`],
     ["Apparent magnitude", data.mag.length ? data.mag[i] : "–"],
     ["Velocity", `${Math.hypot(vx, vy, vz).toFixed(1)} km/s`],
