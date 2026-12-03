@@ -131,7 +131,7 @@ function start() {
   tour = { ...p, curve, ends, total, sOfT: monotoneCubic(ends, dist, stops), t: 0, prevFocus: uniforms.uFocus.value };
   controls.enabled = false;
   btn.textContent = "⏹ Stop tour";
-  for (const id of ["ui", "info", "hint"]) document.getElementById(id).style.visibility = "hidden";
+  for (const id of ["menuBtn", "ui", "info", "hint"]) document.getElementById(id).style.visibility = "hidden";
   btn.style.cssText = "visibility:visible;position:fixed;top:12px;left:12px;z-index:10";
 }
 
@@ -142,8 +142,9 @@ function stop(keepFocus = false) {
   controls.target.copy(toScene(tour.G));
   controls.enabled = true;
   tour = null;
+  window.gaia.setMenu(false);  // leave the view clear after the tour
   btn.textContent = "🚀 Tour";
-  for (const id of ["ui", "info", "hint"]) document.getElementById(id).style.visibility = "";
+  for (const id of ["menuBtn", "ui", "info", "hint"]) document.getElementById(id).style.visibility = "";
   btn.style.cssText = "";
 }
 
