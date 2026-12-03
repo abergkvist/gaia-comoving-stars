@@ -17,7 +17,8 @@ Put the Gaia extract (VOTable, `.vo`/`.vot`) in `data/raw/`.
 ```bash
 python scripts/01_convert.py          # VOTable -> stars.parquet (x,y,z in pc, vx,vy,vz in km/s)
 python scripts/02_build_edges.py      # kNN + velocity filter -> edges.csv (+ components.csv as fallback)
-python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690   # optional: load into a graph database + community detection
+docker compose up -d --wait neo4j     # optional (with the next line): graph database + Leiden community detection
+python scripts/03_load_graph.py
 python scripts/04_export_viz.py       # -> viz/data.json
 python -m http.server 8000            # open http://localhost:8000/viz/
 ```
@@ -26,16 +27,10 @@ Step 3 can be skipped. The 3D view then colors by connected components instead.
 
 ### Graph database
 
-Memgraph with MAGE (Louvain):
-```bash
-docker compose up -d --wait memgraph
-python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690
-```
-
 Neo4j with Graph Data Science (Leiden), via [compose.yaml](compose.yaml):
 ```bash
 docker compose up -d --wait neo4j
-python scripts/03_load_graph.py --db neo4j --uri bolt://localhost:7689 --user neo4j --password gaia4secret
+python scripts/03_load_graph.py
 ```
 Neo4j Browser: http://localhost:7475. Stop with `docker compose down` (data is kept; `down -v` deletes it).
 
@@ -70,7 +65,7 @@ WHERE parallax > 7                  -- within ~143 pc
 - **Time** is applied entirely on the GPU (vertex shader), so the animation costs nothing per star in JavaScript.
 - **Reference frame:** "local mean" subtracts the stars' median motion. The field then stands still and the groups drift away as coherent clouds. "Sun" shows the motion relative to us.
 - **Click a star** for its id, distance, temperature and group. "Focus group" dims everything else.
-- **Switch grouping** between "Components" (step 2, no database) and "Community (graph DB)" (step 3, Louvain/Leiden).
+- **Switch grouping** between "Components" (step 2, no database) and "Community (Neo4j)" (step 3, Leiden).
   Both are stored in the same `data.json`. The buttons only appear when step 3 has been run.
 
 ## Graph model

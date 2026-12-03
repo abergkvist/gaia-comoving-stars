@@ -1,12 +1,10 @@
 """
-Steg 3: Ladda stjärnor och kanter i Memgraph eller Neo4j via Bolt och kör community detection.
+Steg 3: Ladda stjärnor och kanter i Neo4j via Bolt och kör Leiden community detection.
 
-  python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690   # compose.yaml, ingen auth
-  python scripts/03_load_graph.py --db neo4j --uri bolt://localhost:7689 --user neo4j --password gaia4secret  # compose.yaml
-  python scripts/03_load_graph.py --db memgraph --uri bolt://localhost:7690 --skip-load   # bara community detection
+  python scripts/03_load_graph.py                 # Neo4j från compose.yaml
+  python scripts/03_load_graph.py --skip-load     # bara community detection
 
-Memgraph: kräver MAGE (t.ex. docker-imagen memgraph/memgraph-mage) -> community_detection.get()  (Louvain)
-Neo4j:    kräver Graph Data Science-pluginet -> gds.leiden.write
+Kräver Graph Data Science-pluginet (gds.leiden.write).
 
 Ut: egenskapen Star.community i databasen + data/processed/communities.csv
 """
@@ -28,7 +26,7 @@ def batches(rows, size=BATCH):
         yield rows[start:start + size]
 
 
-def load(session, db):
+def load(session):
     stars = pd.read_parquet(PROC / "stars.parquet")
     cols = [c for c in STAR_PROPS if c in stars.columns]
     stars = stars[cols].astype(object).where(stars[cols].notna(), None)
@@ -36,12 +34,8 @@ def load(session, db):
     edges = pd.read_csv(PROC / "edges.csv")
 
     print("Rensar tidigare Star-data ...")
-    if db == "memgraph":
-        session.run("MATCH (s:Star) DETACH DELETE s").consume()
-        session.run("CREATE INDEX ON :Star(source_id)").consume()
-    else:
-        session.run("MATCH (s:Star) CALL { WITH s DETACH DELETE s } IN TRANSACTIONS OF 10000 ROWS").consume()
-        session.run("CREATE CONSTRAINT star_id IF NOT EXISTS FOR (s:Star) REQUIRE s.source_id IS UNIQUE").consume()
+    session.run("MATCH (s:Star) CALL (s) { DETACH DELETE s } IN TRANSACTIONS OF 10000 ROWS").consume()
+    session.run("CREATE CONSTRAINT star_id IF NOT EXISTS FOR (s:Star) REQUIRE s.source_id IS UNIQUE").consume()
 
     rows = stars.to_dict("records")
     print(f"Laddar {len(rows):,} stjärnor ...")
@@ -59,23 +53,15 @@ def load(session, db):
         ).consume()
 
 
-def communities(session, db):
+def communities(session):
     print("Kör community detection ...")
-    if db == "memgraph":
-        session.run(
-            """CALL community_detection.get()
-               YIELD node, community_id
-               // -1 = stjärna utan community; null hindrar att de räknas som en jättegrupp
-               SET node.community = CASE WHEN community_id >= 0 THEN community_id END"""
-        ).consume()
-    else:
-        session.run("CALL gds.graph.drop('stars', false) YIELD graphName").consume()
-        session.run(
-            """CALL gds.graph.project('stars', 'Star',
-                 {COMOVES: {orientation: 'UNDIRECTED', properties: 'dv_kms'}})"""
-        ).consume()
-        session.run("CALL gds.leiden.write('stars', {writeProperty: 'community'})").consume()
-        session.run("CALL gds.graph.drop('stars')").consume()
+    session.run("CALL gds.graph.drop('stars', false) YIELD graphName").consume()
+    session.run(
+        """CALL gds.graph.project('stars', 'Star',
+             {COMOVES: {orientation: 'UNDIRECTED', properties: 'dv_kms'}})"""
+    ).consume()
+    session.run("CALL gds.leiden.write('stars', {writeProperty: 'community'})").consume()
+    session.run("CALL gds.graph.drop('stars') YIELD graphName").consume()
 
     res = session.run("MATCH (s:Star) RETURN s.source_id AS source_id, s.community AS community")
     df = pd.DataFrame(res.data()).astype({"community": "Int64"})
@@ -85,20 +71,18 @@ def communities(session, db):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", choices=["memgraph", "neo4j"], default="memgraph")
-    ap.add_argument("--uri", default="bolt://localhost:7687")
-    ap.add_argument("--user", default="")
-    ap.add_argument("--password", default="")
+    ap.add_argument("--uri", default="bolt://localhost:7689")
+    ap.add_argument("--user", default="neo4j")
+    ap.add_argument("--password", default="gaia4secret")
     ap.add_argument("--database", default=None, help="Neo4j-databasnamn (default: standarddatabasen)")
     ap.add_argument("--skip-load", action="store_true")
     args = ap.parse_args()
 
-    auth = (args.user, args.password) if args.user else None
-    with GraphDatabase.driver(args.uri, auth=auth) as driver:
+    with GraphDatabase.driver(args.uri, auth=(args.user, args.password)) as driver:
         with driver.session(database=args.database) as session:
             if not args.skip_load:
-                load(session, args.db)
-            communities(session, args.db)
+                load(session)
+            communities(session)
 
 
 if __name__ == "__main__":

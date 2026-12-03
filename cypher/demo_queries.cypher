@@ -1,4 +1,4 @@
-// Demofrågor för COMOVES-grafen (fungerar i både Memgraph och Neo4j)
+// Demofrågor för COMOVES-grafen
 
 // 1. De största grupperna
 MATCH (s:Star) WHERE s.community IS NOT NULL

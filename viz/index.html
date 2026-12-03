@@ -299,7 +299,7 @@ function updateStats() {
 }
 
 // ---------- Switch grouping (components <-> community detection) ----------
-const GROUPING_LABELS = { components: "Components", communities: "Community (graph DB)" };
+const GROUPING_LABELS = { components: "Components", communities: "Community (Neo4j)" };
 function applyGrouping(key) {
   const gr = groupings[key];
   data.grouping = key; data.source = gr.source; data.group = gr.group; data.groups = gr.groups;

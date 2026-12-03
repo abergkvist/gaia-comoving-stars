@@ -84,7 +84,7 @@ def main():
 
     groupings = {"components": grouping("components.csv", "component", "connected components")}
     if (PROC / "communities.csv").exists():
-        groupings["communities"] = grouping("communities.csv", "community", "community detection in the graph database")
+        groupings["communities"] = grouping("communities.csv", "community", "Leiden community detection in Neo4j")
     default = "communities" if "communities" in groupings else "components"
 
     idx = {sid: i for i, sid in enumerate(stars["source_id"])}

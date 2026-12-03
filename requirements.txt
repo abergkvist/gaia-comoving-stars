@@ -3,4 +3,4 @@ numpy
 pandas
 pyarrow
 scipy
-neo4j>=5.0   # Bolt-drivern fungerar mot både Neo4j och Memgraph
+neo4j>=5.0   # Bolt-drivern för Neo4j

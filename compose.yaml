@@ -21,19 +21,5 @@ services:
       timeout: 10s
       retries: 30
 
-  memgraph:
-    # MAGE-imagen behövs för community_detection.get().
-    image: memgraph/memgraph-mage:3.14.0
-    ports:
-      - "127.0.0.1:7690:7687"
-    volumes:
-      - memgraph-data:/var/lib/memgraph
-    healthcheck:
-      test: ["CMD-SHELL", "echo 'RETURN 1;' | mgconsole"]
-      interval: 5s
-      timeout: 10s
-      retries: 30
-
 volumes:
   neo4j-data:
-  memgraph-data:
