@@ -137,7 +137,7 @@ def build_data(stars, edges, tables, min_size, max_groups, field_sample):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--min-size", type=int, default=8)
-    ap.add_argument("--max-groups", type=int, default=80)
+    ap.add_argument("--max-groups", type=int, default=200)
     ap.add_argument("--field-sample", type=int, default=200_000, help="antal fältstjärnor att ta med")
     args = ap.parse_args()
 

@@ -42,7 +42,8 @@ Example queries are in `cypher/demo_queries.cypher`.
 Settings → Pages → Deploy from a branch → `main` / `(root)`.
 The root `index.html` redirects to `viz/`.
 
-Every new version of `data.json` (about 23 MB, about 8 MB compressed in transfer) is added to the git history, so regenerate it deliberately.
+Every new version of `data.json` (about 16 MB, about 5 MB compressed in transfer) is added to the git history, so regenerate it deliberately.
+GitHub warns about files over 50 MB and rejects files over 100 MB.
 
 ## Data extract (ADQL in the Gaia Archive)
 
@@ -51,11 +52,28 @@ Nice to have: `phot_g_mean_mag, bp_rp`.
 
 ```sql
 SELECT source_id, ra, dec, parallax, parallax_over_error, pmra, pmdec,
-       radial_velocity, phot_g_mean_mag, bp_rp
-FROM gaiadr4.gaia_source            -- verify the table name in the archive
-WHERE parallax > 7                  -- within ~143 pc
-  AND parallax_over_error > 10
-  AND radial_velocity IS NOT NULL
+       radial_velocity, radial_velocity_error, ruwe, unreliable_astrometry,
+       phot_g_mean_mag, bp_rp, teff
+FROM gaiadr4.gaia_source
+WHERE parallax >= 3.3               -- within ~300 pc
+  AND parallax_over_error >= 10
+  AND ruwe <= 1.4
+  AND radial_velocity_error <= 3
+```
+
+Download as VOTable. This gives about 1.16 million stars (a 124 MB file, ignored by git).
+
+## What ends up in `data.json`
+
+All stars are grouped, but the view only gets every star that belongs to a colored group (in either
+grouping) plus a random sample of 200,000 others (`04_export_viz.py --field-sample`, fixed seed).
+The field therefore looks sparser relative to the groups than it really is. Colored groups are those with
+at least `--min-size` (8) members, at most `--max-groups` (200).
+
+## Tests
+
+```bash
+python -m unittest discover -s tests      # needs node for the viewer test
 ```
 
 ## The 3D view
