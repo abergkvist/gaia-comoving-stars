@@ -290,10 +290,28 @@ world.add(lines);
 // ---------- The Sun and scale rings ----------
 const sun = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffd25a }));
 world.add(sun);
-for (const r of [50, 100]) {
-  const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.3, r, 160),
+const RINGS = [50, 100, 200, 300];   // pc; 300 is the limit of the data extract
+// Text that keeps the same size on screen at any distance
+function textSprite(text) {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 64;
+  const ctx = c.getContext("2d");
+  ctx.font = "36px system-ui, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#8a9cc8";
+  ctx.fillText(text, 128, 32);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, depthTest: false, sizeAttenuation: false }));
+  sprite.scale.set(0.12, 0.03, 1);
+  return sprite;
+}
+for (const r of RINGS) {
+  // Wider further out, so the outer rings stay visible when zoomed out
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r - Math.max(0.3, r * 0.004), r, 256),
     new THREE.MeshBasicMaterial({ color: 0x2a3a60, side: THREE.DoubleSide, transparent: true, opacity: 0.6 }));
-  world.add(ring);
+  const label = textSprite(`${r} pc`);
+  label.position.set(r, 0, 0);       // towards the galactic centre
+  world.add(ring, label);
 }
 
 // Hooks for add-ons (e.g. tour.js)
@@ -339,7 +357,7 @@ function updateStats() {
     `${N.toLocaleString("en-US")}${data.total > N ? ` of ${data.total.toLocaleString("en-US")}` : ""} stars · ${E.toLocaleString("en-US")} edges<br>` +
     (data.total > N ? "Field stars are a random sample<br>" : "") +
     `${data.groups.length} colored groups (${grouped.toLocaleString("en-US")} stars)<br>` +
-    `Grouping: ${data.source}<br>Yellow dot = Sun · rings = 50 and 100 pc<br>` +
+    `Grouping: ${data.source}<br>Yellow dot = Sun · rings = ${RINGS.join(", ")} pc<br>` +
     `Local mean: (${vMed.x.toFixed(1)}, ${vMed.y.toFixed(1)}, ${vMed.z.toFixed(1)}) km/s`;
 }
 

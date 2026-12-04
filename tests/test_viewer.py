@@ -24,6 +24,10 @@ class ViewerTest(unittest.TestCase):
         out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out), ["Pleiades", "group #7"])
 
+    def test_scale_rings(self):
+        self.assertRegex(HTML, r"const RINGS = \[50, 100, 200, 300\];")
+        self.assertNotIn("rings = 50 and 100 pc", HTML)
+
     def test_no_use_of_removed_fields(self):
         self.assertNotRegex(HTML, r"data\.rgb|data\.dist\[")
         # grupparrayerna får bara fyllas från applyGrouping, efter att data.group satts
