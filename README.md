@@ -115,6 +115,10 @@ python -m unittest discover -s tests      # needs node for the viewer test
 - Velocities are relative to the Sun, so in the Sun frame the whole field drifts in the animation. What you are looking for is *common* motion.
 - Sanity check: with the default parameters the Hyades (48 pc), Pleiades (136 pc), Coma Berenices (86 pc),
   Tucana–Horologium (45 pc) and the Scorpius–Centaurus subgroups (LCC, UCL, Upper Sco, 110–140 pc) show up.
+- Old, spread-out moving groups are not found. Their members are too far apart to form enough edges. The Ursa Major
+  moving group (Collinder 285) is an example: the graph finds dense clusters well, but not this.
+- The brightest stars are missing from the extract, for example Aldebaran and most of the Big Dipper. The brightest
+  star in it has G = 2.9.
 - Motion is a linear extrapolation. The Galaxy's gravity is ignored, which is reasonable over a few million years.
 
 ## Attribution
